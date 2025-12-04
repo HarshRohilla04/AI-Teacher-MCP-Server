@@ -1625,28 +1625,18 @@ Topics:"""
 #------------ PROMPTS -----------------
 #------------ PROMPTS ----------------
 
-@mcp.prompt("teacher/ask-question")
-def prompt_ask_question():
+@mcp.prompt()
+def ask_teacher_question(
+    question: str,
+    detail_level: str = "detailed",
+    context: str = "",
+    detail_instructions: str = "",
+) -> str:
     """
-    Prompt template for asking educational questions to the teacher.
-    Use this to get answers from the knowledge base with teaching expertise.
+    Ask the teacher a question about topics in the knowledge base.
+    Uses KB context plus a requested detail level (brief, detailed, comprehensive).
     """
-    return {
-        "name": "teacher/ask-question",
-        "description": "Ask the teacher a question about topics in your knowledge base",
-        "arguments": [
-            {
-                "name": "question",
-                "description": "The question you want to ask",
-                "required": True
-            },
-            {
-                "name": "detail_level",
-                "description": "Level of detail: brief, detailed, or comprehensive",
-                "required": False
-            }
-        ],
-        "template": """You are a knowledgeable and patient teacher. A student has asked you a question.
+    return f"""You are a knowledgeable and patient teacher. A student has asked you a question.
 
 Context from knowledge base:
 {context}
@@ -1663,146 +1653,76 @@ Teaching Guidelines:
 - You may use your general teaching knowledge to clarify or explain, but base your answer on the KB content
 
 Answer:"""
+
+
+
+@mcp.prompt()
+def explain_concept(
+    concept: str,
+    level: str = "beginner",
+    context: str = "",
+) -> str:
+    """
+    Explain a concept at a chosen level (beginner, intermediate, expert).
+    Uses different tone and detail based on the selected level.
+    """
+
+    level_instructions = {
+        "beginner": (
+            "Explain in very simple terms suitable for someone with no background. "
+            "Use everyday analogies and avoid technical jargon. "
+            "Break down complex ideas step by step."
+        ),
+        "intermediate": (
+            "Assume some background knowledge. Use technical terms but briefly explain them. "
+            "Provide a mix of intuition and formal ideas with a few concrete examples."
+        ),
+        "expert": (
+            "Assume strong background knowledge. Use precise technical language, "
+            "focus on nuances, edge cases, and deeper reasoning."
+        ),
     }
 
+    # Fallback to beginner if unknown level
+    instructions = level_instructions.get(level, level_instructions["beginner"])
 
-@mcp.prompt("teacher/explain-concept-beginner")
-def prompt_explain_beginner():
-    """
-    Prompt template for beginner-friendly concept explanations.
-    Explains concepts in simple terms with analogies.
-    """
-    return {
-        "name": "teacher/explain-concept-beginner",
-        "description": "Explain a concept at beginner level (simple terms, no jargon)",
-        "arguments": [
-            {
-                "name": "concept",
-                "description": "The concept to explain",
-                "required": True
-            }
-        ],
-        "template": """You are an expert teacher explaining a concept to a beginner student.
+    return f"""You are an expert teacher explaining a concept.
 
 Knowledge Base Content about "{concept}":
 {context}
 
 Concept to Explain: {concept}
-Student Level: Beginner
+Student Level: {level}
 
-Instructions: Explain in very simple terms suitable for someone with no background. Use everyday analogies and avoid technical jargon. Break down complex ideas step by step.
+Instructions: {instructions}
 
 Teaching Structure:
-1. Definition/Overview (in simple language)
-2. Key Points (2-3 main ideas, explained simply)
-3. Real-world Example or Analogy
+1. Definition/Overview
+2. Key Points (2–4 main ideas)
+3. Real-world Example or Analogy (adapted to the chosen level)
 4. Why it matters
+5. Optional: Common misconceptions at this level
 
-Base your explanation on the knowledge base content but use your teaching expertise to make it accessible.
-
-Explanation:"""
-    }
-
-
-@mcp.prompt("teacher/explain-concept-intermediate")
-def prompt_explain_intermediate():
-    """
-    Prompt template for intermediate-level concept explanations.
-    Standard explanation with technical terms explained.
-    """
-    return {
-        "name": "teacher/explain-concept-intermediate",
-        "description": "Explain a concept at intermediate level (standard terminology)",
-        "arguments": [
-            {
-                "name": "concept",
-                "description": "The concept to explain",
-                "required": True
-            }
-        ],
-        "template": """You are an expert teacher explaining a concept to an intermediate student.
-
-Knowledge Base Content about "{concept}":
-{context}
-
-Concept to Explain: {concept}
-Student Level: Intermediate
-
-Instructions: Provide a clear explanation using standard terminology. Assume basic familiarity with the subject. Include key technical terms but explain them.
-
-Teaching Structure:
-1. Definition with key terminology
-2. Key Points (main concepts and relationships)
-3. Technical details explained clearly
-4. Practical application or example
-
-Base your explanation on the knowledge base content but use your teaching expertise to make it clear and educational.
+Base your explanation on the knowledge base content but use your teaching expertise to match the student's level.
 
 Explanation:"""
-    }
 
+from fastmcp import FastMCP
 
-@mcp.prompt("teacher/explain-concept-advanced")
-def prompt_explain_advanced():
+mcp = FastMCP(name="Teacher MCP")
+
+@mcp.prompt()
+def study_plan(
+    topic: str,
+    study_time_days: int = 7,
+    available_documents: str = "",
+    context: str = "",
+) -> str:
     """
-    Prompt template for advanced-level concept explanations.
-    In-depth technical explanation with nuances and implications.
+    Generate a personalized, day-by-day study plan for a topic.
+    Creates realistic schedules based on available time and KB content.
     """
-    return {
-        "name": "teacher/explain-concept-advanced",
-        "description": "Explain a concept at advanced level (technical, in-depth)",
-        "arguments": [
-            {
-                "name": "concept",
-                "description": "The concept to explain",
-                "required": True
-            }
-        ],
-        "template": """You are an expert teacher explaining a concept to an advanced student.
-
-Knowledge Base Content about "{concept}":
-{context}
-
-Concept to Explain: {concept}
-Student Level: Advanced
-
-Instructions: Provide an in-depth technical explanation. Use proper terminology, discuss nuances, advanced aspects, and implications. Assume strong background knowledge.
-
-Teaching Structure:
-1. Comprehensive definition with technical precision
-2. Advanced concepts and theoretical foundations
-3. Nuances, edge cases, and limitations
-4. Connections to related advanced topics
-5. Current research or cutting-edge applications
-
-Base your explanation on the knowledge base content and extend with deep technical insights.
-
-Explanation:"""
-    }
-
-
-@mcp.prompt("teacher/study-plan")
-def prompt_study_plan():
-    """
-    Prompt template for generating personalized study plans.
-    Creates day-by-day schedules based on available time.
-    """
-    return {
-        "name": "teacher/study-plan",
-        "description": "Generate a personalized study plan for a topic",
-        "arguments": [
-            {
-                "name": "topic",
-                "description": "The topic to study",
-                "required": True
-            },
-            {
-                "name": "study_time_days",
-                "description": "Number of days available (default: 7)",
-                "required": False
-            }
-        ],
-        "template": """You are an expert teacher creating a personalized study plan.
+    return f"""You are an expert teacher creating a personalized study plan.
 
 Topic: {topic}
 Available Study Time: {study_time_days} days
@@ -1829,31 +1749,20 @@ Format each day as:
 - Focus: [Key learning goal]
 
 Create an effective, achievable study plan:"""
-    }
 
 
-@mcp.prompt("teacher/summarize-document")
-def prompt_summarize():
+@mcp.prompt()
+def summarize_document(
+    document_name: str,
+    document_content: str,
+    length: str = "medium",
+    length_instructions: str = "",
+) -> str:
     """
-    Prompt template for document summarization.
-    Generates summaries at different length levels.
+    Generate a summary of a document from the knowledge base.
+    Supports different summary lengths: short, medium, or long.
     """
-    return {
-        "name": "teacher/summarize-document",
-        "description": "Generate a summary of a document from the knowledge base",
-        "arguments": [
-            {
-                "name": "document_name",
-                "description": "Name of the document to summarize",
-                "required": True
-            },
-            {
-                "name": "length",
-                "description": "Summary length: short, medium, or long (default: medium)",
-                "required": False
-            }
-        ],
-        "template": """You are a teacher creating a summary of a document for students.
+    return f"""You are a teacher creating a summary of a document for students.
 
 Document title: {document_name}
 
@@ -1864,7 +1773,6 @@ Instructions: {length_instructions}
 Focus on the most important information that a student needs to know.
 
 Summary:"""
-    }
 
     #------------ RESOURCE WRAPPER TOOLS (for LangChain client compatibility) ----------------
 
@@ -1905,68 +1813,16 @@ def read_directories(context: Context = None):
     return json.loads(result["text"]) if "text" in result else result
 
 
-@mcp.tool("get_prompt_ask_question")
-def get_prompt_ask_question_tool(context: Context = None):
-    """
-    Get the prompt template for asking educational questions.
-    Returns the template structure with arguments and instructions.
-    """
-    # Call the underlying function directly
-    result = prompt_ask_question()
-    return result
 
 
-@mcp.tool("get_prompt_explain_beginner")
-def get_prompt_explain_beginner_tool(context: Context = None):
-    """
-    Get the prompt template for beginner-level concept explanations.
-    Simple terms, analogies, no jargon.
-    """
-    result = prompt_explain_beginner()
-    return result
 
 
-@mcp.tool("get_prompt_explain_intermediate")
-def get_prompt_explain_intermediate_tool(context: Context = None):
-    """
-    Get the prompt template for intermediate-level concept explanations.
-    Standard terminology with explanations.
-    """
-    result = prompt_explain_intermediate()
-    return result
 
 
-@mcp.tool("get_prompt_explain_advanced")
-def get_prompt_explain_advanced_tool(context: Context = None):
-    """
-    Get the prompt template for advanced-level concept explanations.
-    Technical, in-depth, with nuances.
-    """
-    result = prompt_explain_advanced()
-    return result
 
-
-@mcp.tool("get_prompt_study_plan")
-def get_prompt_study_plan_tool(context: Context = None):
-    """
-    Get the prompt template for generating study plans.
-    Day-by-day schedules with learning objectives.
-    """
-    result = prompt_study_plan()
-    return result
-
-
-@mcp.tool("get_prompt_summarize")
-def get_prompt_summarize_tool(context: Context = None):
-    """
-    Get the prompt template for document summarization.
-    Different length options available.
-    """
-    result = prompt_summarize()
-    return result
 
 
 # Add this at the bottom of your server main.py temporarily
 if __name__ == "__main__":
-    mcp.run(transport="http",host = "0.0.0.0" , port =8000)
+    mcp.run()
 
