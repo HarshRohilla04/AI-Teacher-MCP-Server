@@ -177,16 +177,18 @@ def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list:
 ALLOWED_DIRECTORIES = get_allowed_directories()
 
 
-@mcp.tool("list_accessible_directories")
-def list_accessible_directories(context: Context):
-    """List all root directories that the server has permission to access.
-    This shows which directories are configured and accessible, but does NOT show their contents.
-    Use show_content_dir to see files inside a directory."""
+@mcp.tool()
+def list_accessible_directories(ctx: Context | None = None) -> dict:
+    """
+    List root directories this server can access.
     
-    allowed_dirs = get_allowed_dirs_from_context(context)
+    Returns list of configured directories with access status.
+    """
+    allowed_dirs = get_allowed_dirs_from_context(ctx)
     
     if not allowed_dirs:
         return {
+            "success": False,
             "error": "No directories configured for access. Use --allowed-dir flag or allowed-dirs header."
         }
     
@@ -221,28 +223,82 @@ def list_accessible_directories(context: Context):
                 "error": str(e)
             })
     
-    return directories_info
+    return {
+        "success": True,
+        "total_directories": len(directories_info),
+        "directories": directories_info
+    }
 
 
-@mcp.tool("list_filesystem_contents")
-def list_filesystem_contents(directory_path: str, context: Context):
-    """Show the files and subdirectories inside a specific directory.
-    Use this tool to see what files (including PDFs) are in a directory.
-    
-    Args:
-        directory_path: The full path of the directory to show contents for (e.g., 'C:/Users/Harsh/Desktop')
+ALLOWED_DIRECTORIES = get_allowed_directories()
+
+@mcp.tool()
+def list_accessible_directories(ctx: Context | None = None) -> dict:
     """
-    
-    allowed_dirs = get_allowed_dirs_from_context(context)
+    List root directories this server can access.
+    Returns list of configured directories with access status.
+    """
+    allowed_dirs = get_allowed_dirs_from_context(ctx)
     
     if not allowed_dirs:
         return {
+            "success": False,
             "error": "No directories configured for access. Use --allowed-dir flag or allowed-dirs header."
         }
     
-    # Check if the requested directory is within allowed directories
-    abs_requested_path = os.path.abspath(directory_path)
+    directories_info = []
+    for directory in allowed_dirs:
+        try:
+            abs_path = os.path.abspath(directory)
+            if os.path.isdir(abs_path):
+                directories_info.append({
+                    "path": abs_path,
+                    "exists": True,
+                    "accessible": True
+                })
+            else:
+                directories_info.append({
+                    "path": abs_path,
+                    "exists": False,
+                    "accessible": False,
+                    "error": "Directory not found"
+                })
+        except PermissionError:
+            directories_info.append({
+                "path": abs_path,
+                "exists": True,
+                "accessible": False,
+                "error": "Permission denied"
+            })
+        except Exception as e:
+            directories_info.append({
+                "path": abs_path,
+                "accessible": False,
+                "error": str(e)
+            })
     
+    return {
+        "success": True,
+        "total_directories": len(directories_info),
+        "directories": directories_info
+    }
+
+@mcp.tool()
+def list_directory_contents(directory_path: str, ctx: Context | None = None) -> dict:
+    """
+    List files and subdirectories in a directory. Highlights PDFs.
+    Args:
+        directory_path: Full path to directory (e.g., "C:/Users/Harsh/Desktop")
+    """
+    allowed_dirs = get_allowed_dirs_from_context(ctx)
+    
+    if not allowed_dirs:
+        return {
+            "success": False,
+            "error": "No directories configured for access. Use --allowed-dir flag or allowed-dirs header."
+        }
+    
+    abs_requested_path = os.path.abspath(directory_path)
     is_allowed = False
     for allowed_dir in allowed_dirs:
         abs_allowed_path = os.path.abspath(allowed_dir)
@@ -252,22 +308,21 @@ def list_filesystem_contents(directory_path: str, context: Context):
     
     if not is_allowed:
         return {
-            "error": f"Access denied. '{directory_path}' is not in the list of allowed directories.",
-            "allowed_directories": allowed_dirs
+            "success": False,
+            "error": f"Access denied. '{directory_path}' is not in allowed directories."
         }
     
     try:
         if not os.path.isdir(abs_requested_path):
             return {
+                "success": False,
                 "error": f"'{directory_path}' is not a valid directory."
             }
         
         contents = os.listdir(abs_requested_path)
-        
-        # Categorize contents into files and directories
         files = []
         directories = []
-        pdf_files = []  # Specifically track PDFs
+        pdf_files = []
         
         for item in contents:
             item_path = os.path.join(abs_requested_path, item)
@@ -275,43 +330,41 @@ def list_filesystem_contents(directory_path: str, context: Context):
                 directories.append(item)
             else:
                 files.append(item)
-                # Check if it's a PDF
                 if item.lower().endswith('.pdf'):
                     pdf_files.append(item)
         
         return {
+            "success": True,
             "path": abs_requested_path,
             "total_items": len(contents),
             "directories": sorted(directories),
             "files": sorted(files),
-            "pdf_files": sorted(pdf_files),  # ← ADD THIS
+            "pdf_files": sorted(pdf_files),
             "directory_count": len(directories),
             "file_count": len(files),
-            "pdf_count": len(pdf_files)  # ← ADD THIS
+            "pdf_count": len(pdf_files)
         }
-        
     except PermissionError:
         return {
-            "error": f"Permission denied when accessing '{directory_path}'"
+            "success": False,
+            "error": f"Permission denied accessing '{directory_path}'"
         }
     except Exception as e:
         return {
+            "success": False,
             "error": f"Error reading directory: {str(e)}"
         }
-    
 
-
-@mcp.tool("get_storage_info")
-def get_storage_info(directory_path: str, context: Context):
+@mcp.tool()
+def check_rag_storage(directory_path: str, ctx: Context | None = None) -> dict:
     """
     Get information about the storage in a directory.
-    Shows if storage exists, its metadata, and usage statistics.
+    Shows if storage exists, metadata, and usage statistics.
     
     Args:
         directory_path: The directory to check for storage
     """
-    
-    allowed_dirs = get_allowed_dirs_from_context(context)
+    allowed_dirs = get_allowed_dirs_from_context(ctx)
     
     if not allowed_dirs:
         return {
@@ -319,7 +372,6 @@ def get_storage_info(directory_path: str, context: Context):
             "error": "No directories configured for access."
         }
     
-    # Verify access
     abs_requested_path = os.path.abspath(directory_path)
     is_allowed = False
     for allowed_dir in allowed_dirs:
@@ -341,7 +393,7 @@ def get_storage_info(directory_path: str, context: Context):
             "success": True,
             "exists": False,
             "message": "Storage not initialized in this directory",
-            "hint": "Use init_storage tool to create storage"
+            "hint": "Use initialize_rag_storage tool to create storage"
         }
     
     try:
@@ -358,7 +410,6 @@ def get_storage_info(directory_path: str, context: Context):
         with open(metadata_path, 'r') as f:
             metadata = json.load(f)
         
-        # Calculate storage size
         total_size = 0
         for root, dirs, files in os.walk(storage_root):
             for file in files:
@@ -378,7 +429,6 @@ def get_storage_info(directory_path: str, context: Context):
                 "manim": os.path.join(storage_root, STORAGE_STRUCTURE["manim"])
             }
         }
-        
     except Exception as e:
         return {
             "success": False,
@@ -1650,9 +1700,6 @@ Base your explanation on the knowledge base content but use your teaching expert
 
 Explanation:"""
 
-from fastmcp import FastMCP
-
-mcp = FastMCP(name="Teacher MCP")
 
 @mcp.prompt()
 def study_plan(
