@@ -1,6 +1,6 @@
 {
     "schema_version": "1.0",
-    "name": "teacher-kb",
+    "name": "AI-Teacher",
     "display_name": "Teacher RAG Knowledge Base",
     "description": "Ingest PDFs → RAG → Teacher tools (explain, study plans, Q&A)",
     "version": "1.0.0",
@@ -23,7 +23,7 @@
         "command": "uv",
         "args": [
         "run",
-        "server.py",
+        "main.py",
         "--allowed-dir",
         "${user_config.allowed_directories[0]}",
         "--allowed-dir",

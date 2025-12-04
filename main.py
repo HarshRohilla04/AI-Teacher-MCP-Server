@@ -10,7 +10,7 @@ import PyPDF2
 from langchain_ollama import ChatOllama
 
 
-mcp = FastMCP("test-server")
+mcp = FastMCP("AI-Teacher")
 
 # --------Global storage configuration------------
 
