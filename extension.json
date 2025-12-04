@@ -1,0 +1,40 @@
+{
+    "schema_version": "1.0",
+    "name": "teacher-kb",
+    "display_name": "Teacher RAG Knowledge Base",
+    "description": "Ingest PDFs → RAG → Teacher tools (explain, study plans, Q&A)",
+    "version": "1.0.0",
+    "author": "Harsh",
+    "configuration": {
+        "allowed_directories": {
+        "type": "array",
+        "items": {
+            "type": "string",
+            "format": "directory"
+        },
+        "title": " Allowed Directories",
+        "description": "Select folders containing PDFs for RAG knowledge base",
+        "required": true,
+        "minItems": 1,
+        "maxItems": 3
+        }
+    },
+    "server": {
+        "command": "uv",
+        "args": [
+        "run",
+        "server.py",
+        "--allowed-dir",
+        "${user_config.allowed_directories[0]}",
+        "--allowed-dir",
+        "${user_config.allowed_directories[1]}",
+        "--allowed-dir",
+        "${user_config.allowed_directories[2]}"
+        ]
+    },
+    "features": {
+        "tools": 8,
+        "resources": 4,
+        "prompts": 4
+    }
+    }

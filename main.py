@@ -14,65 +14,50 @@ mcp = FastMCP("test-server")
 
 # --------Global storage configuration------------
 
-CENTRAL_STORAGE_DIR = None  # Will be set dynamically
-STORAGE_FOLDER_NAME = ".mcp_central_storage"
+STORAGE_FOLDER_NAME = ".mcpcentralstorage"
 STORAGE_STRUCTURE = {
     "embeddings": "embeddings",
-    "outputs": "outputs",
-    "manim": "outputs/manim",
+    "outputs": "outputs", 
+    "manim": "outputs_manim",
     "metadata": "metadata.json"
 }
 
+ALLOWED_DIRECTORIES = []  # Will be populated from CLI args
+CENTRAL_STORAGE_DIR: str | None = None
 
 embeddings_model = SentenceTransformer('all-MiniLM-L6-v2')
 
 
 #------- HELPER FUNCTION ------------
-def get_central_storage_location(context: Context):
-    """
-    Get the central storage location. Uses Desktop from accessible directories.
-    Returns absolute path to central storage folder.
-    """
+def get_central_storage_location(ctx: Context | None = None) -> str | None:
+    """Use FIRST allowed directory for central RAG storage."""
     global CENTRAL_STORAGE_DIR
-    
     if CENTRAL_STORAGE_DIR:
         return CENTRAL_STORAGE_DIR
     
-    allowed_dirs = get_allowed_dirs_from_context(context)
+    allowed_dirs = get_allowed_dirs_from_context(ctx)
+    if not allowed_dirs:
+        return None
     
-    # Find Desktop directory
-    for directory in allowed_dirs:
-        abs_path = os.path.abspath(directory)
-        if "Desktop" in abs_path or "desktop" in abs_path:
-            CENTRAL_STORAGE_DIR = os.path.join(abs_path, STORAGE_FOLDER_NAME)
-            return CENTRAL_STORAGE_DIR
-    
-    # Fallback: use first accessible directory
-    if allowed_dirs:
-        CENTRAL_STORAGE_DIR = os.path.join(os.path.abspath(allowed_dirs[0]), STORAGE_FOLDER_NAME)
-        return CENTRAL_STORAGE_DIR
-    
-    return None
+    base_dir = allowed_dirs[0]  # FIRST allowed dir
+    CENTRAL_STORAGE_DIR = os.path.join(base_dir, STORAGE_FOLDER_NAME)
+    return CENTRAL_STORAGE_DIR
 
-def ensure_storage_exists(context: Context):
-    """
-    Ensure central storage exists. Creates it if needed.
-    Returns path to central storage or None if failed.
-    """
+
+def ensure_storage_exists(ctx: Context | None = None) -> str | None:
+    """Create central storage if needed. Returns storage root path."""
     try:
-        storage_root = get_central_storage_location(context)
-        
+        storage_root = get_central_storage_location(ctx)
         if not storage_root:
             return None
         
         if os.path.exists(storage_root):
             return storage_root
         
-        # Create storage structure
+        # Create full structure
         os.makedirs(storage_root, exist_ok=True)
-        os.makedirs(os.path.join(storage_root, STORAGE_STRUCTURE["embeddings"]), exist_ok=True)
-        os.makedirs(os.path.join(storage_root, STORAGE_STRUCTURE["outputs"]), exist_ok=True)
-        os.makedirs(os.path.join(storage_root, STORAGE_STRUCTURE["manim"]), exist_ok=True)
+        for folder in ["embeddings", "outputs", "outputs_manim"]:
+            os.makedirs(os.path.join(storage_root, folder), exist_ok=True)
         
         # Create metadata
         metadata = {
@@ -83,46 +68,49 @@ def ensure_storage_exists(context: Context):
             "total_documents": 0,
             "total_chunks": 0,
             "last_updated": datetime.now().isoformat(),
-            "documents": []
+            "documents": [],
         }
-        
         metadata_path = os.path.join(storage_root, STORAGE_STRUCTURE["metadata"])
-        with open(metadata_path, 'w') as f:
+        with open(metadata_path, "w") as f:
             json.dump(metadata, f, indent=2)
         
-        # Create .gitignore
-        gitignore_path = os.path.join(storage_root, ".gitignore")
-        with open(gitignore_path, 'w') as f:
-            f.write("# MCP Central Storage\n*\n!.gitignore\n!metadata.json\n")
+        # .gitignore
+        with open(os.path.join(storage_root, ".gitignore"), "w") as f:
+            f.write("# MCP Central Storage\n*\n!metadata.json\n")
         
         return storage_root
-        
-    except Exception as e:
-        print(f"Failed to ensure storage exists: {str(e)}")
+    except Exception:
         return None
+    
 
-def get_allowed_directories():
-    """Get allowed directories from command-line args (for stdio)"""
-    allowed_dirs = []
+def get_allowed_directories() -> list[str]:
+    """Read --allowed-dir from CLI args at startup."""
+    allowed = []
     i = 0
     while i < len(sys.argv):
         if sys.argv[i] == "--allowed-dir" and i + 1 < len(sys.argv):
-            allowed_dirs.append(sys.argv[i + 1])
+            allowed.append(sys.argv[i + 1])
             i += 2
         else:
             i += 1
+    return allowed
+
+ALLOWED_DIRECTORIES = get_allowed_directories()
+
+
+def get_allowed_dirs_from_context(ctx: Context | None = None) -> list[str]:
+    """Single source of truth: CLI args first, then HTTP headers."""
+    allowed = list(ALLOWED_DIRECTORIES)
     
-    return allowed_dirs
+    if ctx and hasattr(ctx, 'request_context') and ctx.request_context:
+        headers = getattr(ctx.request_context.request, 'headers', {})
+        header_dirs = headers.get("allowed-dirs")
+        if header_dirs:
+            allowed.extend([p.strip() for p in header_dirs.split(";") if p.strip()])
+    
+    # Normalize and deduplicate
+    return sorted({os.path.abspath(p) for p in allowed if p})
 
-
-def get_allowed_dirs_from_context(context: Context):
-    """Helper to get allowed directories from either CLI args or HTTP headers"""
-    allowed_dirs = ALLOWED_DIRECTORIES.copy()
-    if context.request_context and context.request_context.request:
-        headers_dirs = context.request_context.request.headers.get("allowed-dirs")
-        if headers_dirs:
-            allowed_dirs = headers_dirs.split(";")
-    return allowed_dirs
 
 def get_chroma_collection(context: Context):
     """Get or create ChromaDB collection in central storage"""
@@ -179,6 +167,7 @@ def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list:
         start += chunk_size - overlap
     
     return chunks
+
 
 
 
@@ -1381,60 +1370,49 @@ Topics:"""
             "success": False,
             "error": f"Error extracting topics: {str(e)}"
         }
-
 #------------ RESOURCES ----------------
 
-@mcp.resource("kb://documents/list")
-def get_documents_list(context: Context = None):
+@mcp.resource("kb://documents/{list}")
+def documents_list(list: str, ctx: Context | None = None) -> dict:
     """
-    Resource: List of all documents in the knowledge base.
-    Returns document metadata including titles, paths, chunks, and ingestion dates.
+    List all documents in the knowledge base.
+    Includes title, file_path, chunks, ingested_at, source_directory.
     """
-    storage_root = ensure_storage_exists(context)
+    storage_root = ensure_storage_exists(ctx)
     if not storage_root:
-        return {
-            "error": "Could not access storage"
-        }
-    
+        return {"error": "Could not access storage"}
+
     try:
         metadata_path = os.path.join(storage_root, STORAGE_STRUCTURE["metadata"])
-        with open(metadata_path, 'r') as f:
+        with open(metadata_path, "r") as f:
             metadata = json.load(f)
-        
+
         documents = metadata.get("documents", [])
-        
         return {
-            "uri": "kb://documents/list",
-            "mimeType": "application/json",
-            "text": json.dumps({
-                "total_documents": len(documents),
-                "documents": [
-                    {
-                        "title": doc.get("title"),
-                        "file_path": doc.get("file_path"),
-                        "chunks": doc.get("chunks"),
-                        "ingested_at": doc.get("ingested_at"),
-                        "source_directory": doc.get("source_directory")
-                    }
-                    for doc in documents
-                ]
-            }, indent=2)
+            "total_documents": len(documents),
+            "documents": [
+                {
+                    "title": doc.get("title"),
+                    "file_path": doc.get("file_path"),
+                    "chunks": doc.get("chunks"),
+                    "ingested_at": doc.get("ingested_at"),
+                    "source_directory": doc.get("source_directory"),
+                }
+                for doc in documents
+            ],
         }
     except Exception as e:
-        return {
-            "error": f"Error reading documents: {str(e)}"
-        }
+        return {"error": f"Error reading documents: {str(e)}"}
 
-
-@mcp.resource("kb://directories/accessible")
-def get_accessible_dirs(context: Context = None):
+@mcp.resource("kb://directories/{accessible}")
+def accessible_directories(accessible: str, ctx: Context | None = None) -> dict:
     """
-    Resource: All accessible filesystem directories.
-    Returns list of directories the server has permission to access.
+    List all accessible filesystem directories.
+    Each entry includes path, exists, accessible, and optional error.
     """
-    allowed_dirs = get_allowed_dirs_from_context(context)
-    
+    allowed_dirs = get_allowed_dirs_from_context(ctx)
     directories_info = []
+    
     for directory in allowed_dirs:
         try:
             abs_path = os.path.abspath(directory)
@@ -1442,145 +1420,117 @@ def get_accessible_dirs(context: Context = None):
                 directories_info.append({
                     "path": abs_path,
                     "exists": True,
-                    "accessible": True
+                    "accessible": True,
                 })
             else:
                 directories_info.append({
                     "path": abs_path,
                     "exists": False,
-                    "accessible": False
+                    "accessible": False,
                 })
         except Exception as e:
             directories_info.append({
                 "path": abs_path,
                 "accessible": False,
-                "error": str(e)
+                "error": str(e),
             })
-    
+
     return {
-        "uri": "kb://directories/accessible",
-        "mimeType": "application/json",
-        "text": json.dumps({
-            "total_directories": len(directories_info),
-            "directories": directories_info
-        }, indent=2)
+        "total_directories": len(directories_info),
+        "directories": directories_info,
     }
 
-
-@mcp.resource("kb://stats/overview")
-def get_kb_stats(context: Context = None):
+@mcp.resource("kb://stats/{overview}")
+def kb_stats_overview(overview: str, ctx: Context | None = None) -> dict:
     """
-    Resource: Knowledge base statistics and overview.
-    Returns comprehensive stats including document count, storage size, and embedding model info.
+    Knowledge base statistics and overview.
+    Includes document/chunk counts, embedding stats, and storage size.
     """
-    storage_root = ensure_storage_exists(context)
+    storage_root = ensure_storage_exists(ctx)
     if not storage_root:
-        return {
-            "error": "Could not access storage"
-        }
-    
+        return {"error": "Could not access storage"}
+
     try:
         metadata_path = os.path.join(storage_root, STORAGE_STRUCTURE["metadata"])
-        
-        with open(metadata_path, 'r') as f:
+        with open(metadata_path, "r") as f:
             metadata = json.load(f)
-        
-        # Calculate storage size
+
+        # storage size
         total_size = 0
         for root, dirs, files in os.walk(storage_root):
             for file in files:
                 file_path = os.path.join(root, file)
                 total_size += os.path.getsize(file_path)
-        
-        # Get ChromaDB stats
+
+        # ChromaDB stats
         try:
-            collection = get_chroma_collection(context)
+            collection = get_chroma_collection(ctx)
             total_embeddings = collection.count()
-        except:
+        except Exception:
             total_embeddings = 0
-        
+
         return {
-            "uri": "kb://stats/overview",
-            "mimeType": "application/json",
-            "text": json.dumps({
-                "storage_location": storage_root,
-                "total_documents": metadata.get("total_documents", 0),
-                "total_chunks": metadata.get("total_chunks", 0),
-                "total_embeddings": total_embeddings,
-                "storage_size_bytes": total_size,
-                "storage_size_mb": round(total_size / (1024 * 1024), 2),
-                "embedding_model": {
-                    "name": "all-MiniLM-L6-v2",
-                    "dimension": 384,
-                    "type": "sentence-transformers",
-                    "provider": "HuggingFace"
-                },
-                "created_at": metadata.get("created_at"),
-                "last_updated": metadata.get("last_updated")
-            }, indent=2)
+            "storage_location": storage_root,
+            "total_documents": metadata.get("total_documents", 0),
+            "total_chunks": metadata.get("total_chunks", 0),
+            "total_embeddings": total_embeddings,
+            "storage_size_bytes": total_size,
+            "storage_size_mb": round(total_size / (1024 * 1024), 2),
+            "embedding_model": {
+                "name": "all-MiniLM-L6-v2",
+                "dimension": 384,
+                "type": "sentence-transformers",
+                "provider": "HuggingFace",
+            },
+            "created_at": metadata.get("created_at"),
+            "last_updated": metadata.get("last_updated"),
         }
     except Exception as e:
-        return {
-            "error": f"Error getting statistics: {str(e)}"
-        }
+        return {"error": f"Error getting statistics: {str(e)}"}
 
-
-@mcp.resource("kb://topics/extracted")
-def get_extracted_topics(context: Context = None):
+@mcp.resource("kb://topics/{extracted}")
+def extracted_topics(extracted: str, ctx: Context | None = None) -> dict:
     """
-    Resource: Auto-extracted topics from knowledge base.
-    Returns list of main topics/concepts found in all documents.
+    Auto-extracted main topics from the knowledge base.
+    Uses sample chunks + an LLM to infer top topics.
     """
-    storage_root = ensure_storage_exists(context)
+    storage_root = ensure_storage_exists(ctx)
     if not storage_root:
-        return {
-            "error": "Could not access storage"
-        }
-    
+        return {"error": "Could not access storage"}
+
     try:
         metadata_path = os.path.join(storage_root, STORAGE_STRUCTURE["metadata"])
-        with open(metadata_path, 'r') as f:
+        with open(metadata_path, "r") as f:
             metadata = json.load(f)
-        
+
         documents = metadata.get("documents", [])
-        
         if len(documents) == 0:
             return {
-                "uri": "kb://topics/extracted",
-                "mimeType": "application/json",
-                "text": json.dumps({
-                    "total_topics": 0,
-                    "topics": [],
-                    "message": "Knowledge base is empty"
-                }, indent=2)
+                "total_topics": 0,
+                "topics": [],
+                "message": "Knowledge base is empty"
             }
-        
-        # Get sample chunks
-        collection = get_chroma_collection(context)
+
+        collection = get_chroma_collection(ctx)
         all_data = collection.get()
-        
+
         if not all_data["documents"]:
             return {
-                "uri": "kb://topics/extracted",
-                "mimeType": "application/json",
-                "text": json.dumps({
-                    "total_topics": 0,
-                    "topics": [],
-                    "message": "No content in knowledge base"
-                }, indent=2)
+                "total_topics": 0,
+                "topics": [],
+                "message": "No content in knowledge base"
             }
-        
-        # Sample chunks for topic extraction
+
+        # sample chunks
         sample_size = min(20, len(all_data["documents"]))
         sampled_chunks = all_data["documents"][:sample_size]
         combined_text = " ".join(sampled_chunks)
-        
-        # Truncate for LLM
+
         if len(combined_text) > 3000:
             combined_text = combined_text[:3000]
-        
+
         doc_titles = [doc.get("title", "Unknown") for doc in documents]
-        
+
         prompt = f"""Extract the 10 main topics/concepts from this knowledge base.
 
 Documents: {', '.join(doc_titles)}
@@ -1592,38 +1542,31 @@ List only the topic names, one per line, numbered 1-10.
 Focus on specific subjects that students would study.
 
 Topics:"""
-        
+
         teacher_llm = ChatOllama(model="llama3.2:3b", temperature=0.3)
         response = teacher_llm.invoke(prompt)
-        
-        # Parse topics from response
+
         topics_text = response.content.strip()
-        topics_lines = [line.strip() for line in topics_text.split('\n') if line.strip()]
-        
+        topics_lines = [line.strip() for line in topics_text.split("\n") if line.strip()]
+
         topics = []
         for line in topics_lines:
-            clean_topic = line.lstrip('0123456789.-) ').strip()
+            clean_topic = line.lstrip("0123456789.-) ").strip()
             if clean_topic:
                 topics.append(clean_topic)
-        
+
         return {
-            "uri": "kb://topics/extracted",
-            "mimeType": "application/json",
-            "text": json.dumps({
-                "total_topics": len(topics[:10]),
-                "topics": topics[:10],
-                "source_documents": doc_titles,
-                "sample_size": sample_size
-            }, indent=2)
+            "total_topics": len(topics[:10]),
+            "topics": topics[:10],
+            "source_documents": doc_titles,
+            "sample_size": sample_size,
         }
-        
     except Exception as e:
-        return {
-            "error": f"Error extracting topics: {str(e)}"
-        }
-    
+        return {"error": f"Error extracting topics: {str(e)}"}
+
+
 #------------ PROMPTS -----------------
-#------------ PROMPTS ----------------
+
 
 @mcp.prompt()
 def ask_teacher_question(
@@ -1773,44 +1716,6 @@ Instructions: {length_instructions}
 Focus on the most important information that a student needs to know.
 
 Summary:"""
-
-    #------------ RESOURCE WRAPPER TOOLS (for LangChain client compatibility) ----------------
-
-@mcp.tool("read_documents_list")
-def read_documents_list(context: Context = None):
-    """
-    View all documents in the knowledge base.
-    Shows document titles, file paths, chunks, and ingestion dates.
-    """
-    result = get_documents_list(context)
-    return json.loads(result["text"]) if "text" in result else result
-
-@mcp.tool("read_kb_stats")
-def read_kb_stats(context: Context = None):
-    """
-    View knowledge base statistics and information.
-    Shows storage size, document count, chunk count, and embedding model details.
-    """
-    result = get_kb_stats(context)
-    return json.loads(result["text"]) if "text" in result else result
-
-@mcp.tool("read_topics")
-def read_topics(context: Context = None):
-    """
-    View auto-extracted topics from all documents in the knowledge base.
-    Shows main concepts and subjects covered in your study materials.
-    """
-    result = get_extracted_topics(context)
-    return json.loads(result["text"]) if "text" in result else result
-
-@mcp.tool("read_directories")
-def read_directories(context: Context = None):
-    """
-    View all accessible filesystem directories.
-    Shows which directories the server has permission to access.
-    """
-    result = get_accessible_dirs(context)
-    return json.loads(result["text"]) if "text" in result else result
 
 
 
