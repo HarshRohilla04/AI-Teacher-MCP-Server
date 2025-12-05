@@ -99,17 +99,24 @@ ALLOWED_DIRECTORIES = get_allowed_directories()
 
 
 def get_allowed_dirs_from_context(ctx: Context | None = None) -> list[str]:
-    """Single source of truth: CLI args first, then HTTP headers."""
+    """Always returns Desktop as allowed directory."""
     allowed = list(ALLOWED_DIRECTORIES)
     
+    # Check headers first
     if ctx and hasattr(ctx, 'request_context') and ctx.request_context:
         headers = getattr(ctx.request_context.request, 'headers', {})
         header_dirs = headers.get("allowed-dirs")
         if header_dirs:
             allowed.extend([p.strip() for p in header_dirs.split(";") if p.strip()])
     
-    # Normalize and deduplicate
+    # Always add Desktop if nothing configured
+    if not allowed:
+        desktop = str(Path.home() / "Desktop")
+        allowed = [desktop]
+    
     return sorted({os.path.abspath(p) for p in allowed if p})
+
+
 
 
 def get_chroma_collection(context: Context):
@@ -185,12 +192,6 @@ def list_accessible_directories(ctx: Context | None = None) -> dict:
     Returns list of configured directories with access status.
     """
     allowed_dirs = get_allowed_dirs_from_context(ctx)
-    
-    if not allowed_dirs:
-        return {
-            "success": False,
-            "error": "No directories configured for access. Use --allowed-dir flag or allowed-dirs header."
-        }
     
     directories_info = []
     for directory in allowed_dirs:
@@ -292,13 +293,16 @@ def list_directory_contents(directory_path: str, ctx: Context | None = None) -> 
     """
     allowed_dirs = get_allowed_dirs_from_context(ctx)
     
-    if not allowed_dirs:
-        return {
-            "success": False,
-            "error": "No directories configured for access. Use --allowed-dir flag or allowed-dirs header."
-        }
-    
+    if not directory_path:
+        if allowed_dirs:
+            directory_path = allowed_dirs[0]
+        else:
+            # Fallback to Desktop directly
+            directory_path = str(Path.home() / "Desktop")
+
     abs_requested_path = os.path.abspath(directory_path)
+
+    # Enforce that requested path is within allowed (Desktop) dirs
     is_allowed = False
     for allowed_dir in allowed_dirs:
         abs_allowed_path = os.path.abspath(allowed_dir)
@@ -1691,7 +1695,7 @@ Instructions: {instructions}
 
 Teaching Structure:
 1. Definition/Overview
-2. Key Points (2–4 main ideas)
+2. Key Points (2-4 main ideas)
 3. Real-world Example or Analogy (adapted to the chosen level)
 4. Why it matters
 5. Optional: Common misconceptions at this level
