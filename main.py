@@ -192,58 +192,6 @@ def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list:
 
 #------------- TOOLS ----------------
 
-# Initialize for stdio transport
-
-
-
-@mcp.tool()
-def list_accessible_directories(ctx: Context | None = None) -> dict:
-    """
-    List root directories this server can access.
-    
-    Returns list of configured directories with access status.
-    """
-    allowed_dirs = get_allowed_dirs_from_context(ctx)
-    
-    directories_info = []
-    for directory in allowed_dirs:
-        try:
-            abs_path = os.path.abspath(directory)
-            if os.path.isdir(abs_path):
-                directories_info.append({
-                    "path": abs_path,
-                    "exists": True,
-                    "accessible": True
-                })
-            else:
-                directories_info.append({
-                    "path": abs_path,
-                    "exists": False,
-                    "accessible": False,
-                    "error": "Directory not found"
-                })
-        except PermissionError:
-            directories_info.append({
-                "path": abs_path,
-                "exists": True,
-                "accessible": False,
-                "error": "Permission denied"
-            })
-        except Exception as e:
-            directories_info.append({
-                "path": abs_path,
-                "accessible": False,
-                "error": str(e)
-            })
-    
-    return {
-        "success": True,
-        "total_directories": len(directories_info),
-        "directories": directories_info
-    }
-
-
-
 @mcp.tool()
 def list_accessible_directories(ctx: Context | None = None) -> dict:
     """
