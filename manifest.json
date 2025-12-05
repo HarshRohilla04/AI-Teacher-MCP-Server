@@ -1,0 +1,41 @@
+{
+    "dxt_version": "0.1",
+    "name": "AI Teacher",
+    "description": "Personal AI teacher with RAG on your Desktop PDFs",
+    "version": "1.3",
+    "server": {
+        "type": "python",
+        "entry_point": "main.py:mcp",
+        "mcp_config": {
+        "command": "python",
+        "args": ["-m", "uv", "run", "main.py"]
+        },
+        "allowedDirectoryMounts": {
+        "desktop": {
+            "description": "Your Desktop folder - where your study PDFs live",
+            "defaultEnabled": true
+        }
+        },
+        "allowedTools": [
+        "list_accessible_directories",
+        "list_directory_contents",
+        "ingest_pdf",
+        "search_knowledge_base",
+        "ask_teacher",
+        "explain_concept",
+        "generate_study_plan",
+        "summarize_document",
+        "extract_topics",
+        "list_knowledge_base_documents",
+        "remove_document_from_knowledge_base",
+        "check_document_exists",
+        "check_rag_storage"
+        ],
+        "allowedResources": [
+        "kb://documents/{list}",
+        "kb://directories/{accessible}",
+        "kb://stats/{overview}",
+        "kb://topics/{extracted}"
+        ]
+    }
+}

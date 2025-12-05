@@ -22,7 +22,6 @@ STORAGE_STRUCTURE = {
     "metadata": "metadata.json"
 }
 
-ALLOWED_DIRECTORIES = []  # Will be populated from CLI args
 CENTRAL_STORAGE_DIR: str | None = None
 
 embeddings_model = SentenceTransformer('all-MiniLM-L6-v2')
@@ -83,39 +82,52 @@ def ensure_storage_exists(ctx: Context | None = None) -> str | None:
         return None
     
 
-def get_allowed_directories() -> list[str]:
-    """Read --allowed-dir from CLI args at startup."""
-    allowed = []
+
+# ──────────────────────────────────────────────────────────────
+# NEW: Works both locally and inside Claude Desktop / Cursor
+# ──────────────────────────────────────────────────────────────
+from pathlib import Path
+
+def get_allowed_dirs_from_context(ctx: Context | None = None) -> list[str]:
+    """
+    Returns allowed directories in this order of priority:
+    1. Mounted directories from Claude Desktop / Cursor (the real Desktop!)
+    2. --allowed-dir CLI arguments
+    3. HTTP header "allowed-dirs"
+    4. Fallback: user's real Desktop (Path.home() / "Desktop")
+    """
+    allowed = set()
+
+    # 1. Claude Desktop / Cursor mounts (this is the magic part)
+    if ctx and hasattr(ctx, "request_context") and ctx.request_context:
+        mounts = getattr(ctx.request_context, "directory_mounts", None)
+        if isinstance(mounts, dict) and "desktop" in mounts:
+            allowed.add(mounts["desktop"])          # ← real Desktop inside container
+
+    # 2. CLI --allowed-dir (still works when running locally)
     i = 0
     while i < len(sys.argv):
         if sys.argv[i] == "--allowed-dir" and i + 1 < len(sys.argv):
-            allowed.append(sys.argv[i + 1])
+            allowed.add(os.path.abspath(sys.argv[i + 1]))
             i += 2
         else:
             i += 1
-    return allowed
 
-ALLOWED_DIRECTORIES = get_allowed_directories()
+    # 3. HTTP header (for advanced users)
+    if ctx and hasattr(ctx, "request_context") and ctx.request_context:
+        headers = getattr(ctx.request_context.request, "headers", {})
+        header_dirs = headers.get("allowed-dirs", "")
+        for p in header_dirs.split(";"):
+            p = p.strip()
+            if p:
+                allowed.add(os.path.abspath(p))
 
-
-def get_allowed_dirs_from_context(ctx: Context | None = None) -> list[str]:
-    """Always returns Desktop as allowed directory."""
-    allowed = list(ALLOWED_DIRECTORIES)
-    
-    # Check headers first
-    if ctx and hasattr(ctx, 'request_context') and ctx.request_context:
-        headers = getattr(ctx.request_context.request, 'headers', {})
-        header_dirs = headers.get("allowed-dirs")
-        if header_dirs:
-            allowed.extend([p.strip() for p in header_dirs.split(";") if p.strip()])
-    
-    # Always add Desktop if nothing configured
+    # 4. Final fallback → real Desktop of the user who opened the .dxt
     if not allowed:
         desktop = str(Path.home() / "Desktop")
-        allowed = [desktop]
-    
-    return sorted({os.path.abspath(p) for p in allowed if p})
+        allowed.add(desktop)
 
+    return sorted(allowed)
 
 
 
@@ -181,7 +193,7 @@ def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list:
 #------------- TOOLS ----------------
 
 # Initialize for stdio transport
-ALLOWED_DIRECTORIES = get_allowed_directories()
+
 
 
 @mcp.tool()
@@ -231,7 +243,6 @@ def list_accessible_directories(ctx: Context | None = None) -> dict:
     }
 
 
-ALLOWED_DIRECTORIES = get_allowed_directories()
 
 @mcp.tool()
 def list_accessible_directories(ctx: Context | None = None) -> dict:
